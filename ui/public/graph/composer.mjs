@@ -816,9 +816,11 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
     commit('add', () => {
       node = entry.kind === 'script'
         ? newNode('script', entry.key, snap(p.x), snap(p.y))
-        : entry.kind
-          ? newNode(entry.kind, null, snap(p.x), snap(p.y))
-          : newNode('agent', entry.key, snap(p.x), snap(p.y));
+        : entry.kind === 'workflow'
+          ? newNode('workflow', entry.key, snap(p.x), snap(p.y))
+          : entry.kind
+            ? newNode(entry.kind, null, snap(p.x), snap(p.y))
+            : newNode('agent', entry.key, snap(p.x), snap(p.y));
       if (entry.kind === 'and' || entry.kind === 'or' || entry.kind === 'combine') node.config.arity = 2;
       // D14: a config-ported script starts from the sidecar's defaultPorts, deep-copied — the card owns its ports from here.
       const meta = entry.kind === 'script' ? scripts[entry.key] : null;

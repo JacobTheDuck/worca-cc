@@ -9,6 +9,7 @@ import { AWAIT_PORT, PARAMS_PORT, FLOW_KINDS, gatePorts, TASK_PORTS, END_PORTS, 
 import { hasBlocking } from './verdict.mjs';
 import { readConfigPorts, hasParamsPort } from './script-meta.mjs';
 import { roleReviewOf } from './role-review-step.mjs';
+import { WORKFLOW_PORTS } from './inline-workflow.mjs';
 
 /** Engine flow-card ports. `undefined` for an unknown kind — V3's error. */
 export function flowPorts(node) {
@@ -110,6 +111,17 @@ export function portsFnFor(agentsByKey, scriptsByKey = {}) {
     if (!node || typeof node !== 'object') return undefined;
     if (node.kind === 'agent') return sidecarPorts(agents.get(node.key), node);
     if (node.kind === 'script') return scriptPorts(scripts.get(node.key), node);
+    if (node.kind === 'workflow') {
+      // Macro include: ports are synthetic; expandWorkflowIncludes flattens before run.
+      if (!node.key) return undefined;
+      return {
+        known: true,
+        ported: true,
+        inputs: [...WORKFLOW_PORTS.inputs, AWAIT_PORT],
+        outputs: [...WORKFLOW_PORTS.outputs],
+        meta: { key: node.key, displayName: node.key, kind: 'workflow' },
+      };
+    }
     return flowPorts(node);
   };
 }

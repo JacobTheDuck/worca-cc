@@ -8,23 +8,26 @@
 export const TEMPLATE_VERSION = 2;
 
 /** Every node kind a template may carry (palette order). */
-export const KINDS = Object.freeze(['agent', 'script', 'task', 'end', 'and', 'or', 'combine']);
+export const KINDS = Object.freeze(['agent', 'script', 'workflow', 'task', 'end', 'and', 'or', 'combine']);
 
 /** The flow cards: every kind that is not a spawned card. They are pure engine
  *  executions — instant, $0, no spawn. */
 export const FLOW_KINDS = Object.freeze(['task', 'end', 'and', 'or', 'combine']);
 
 /** The kinds that carry a registry `key` — a placed sidecar, an agent's or a
- *  script's. Every consumer that means "a keyed, ported card" tests THIS;
- *  consumers that mean "spawns Claude" (tunables, the Ports prompt block) keep
- *  `kind === 'agent'`. A script is not a flow kind: it spawns and it is not free. */
-export const KEYED_KINDS = Object.freeze(['agent', 'script']);
+ *  script's, or a workflow include (`wf_*`). Every consumer that means "a keyed,
+ *  ported card" tests THIS; consumers that mean "spawns Claude" (tunables, the
+ *  Ports prompt block) keep `kind === 'agent'`. A script is not a flow kind: it
+ *  spawns and it is not free. A workflow node is a macro flattened before run. */
+export const KEYED_KINDS = Object.freeze(['agent', 'script', 'workflow']);
 
 /** The flow cards' DISPLAY names — one label per FLOW_KIND. The single copy:
  *  the run manifest (`manifest.mjs` cell labels), the run monitor and the
  *  New-pipeline loop caption all read this table, so a flow card can never be
  *  called 'OR' on one surface and 'n_or' on another. */
-export const FLOW_LABEL = Object.freeze({ task: 'Task', end: 'End', and: 'AND', or: 'OR', combine: 'Combine' });
+export const FLOW_LABEL = Object.freeze({
+  task: 'Task', end: 'End', and: 'AND', or: 'OR', combine: 'Combine', workflow: 'Include',
+});
 
 /** Port payload types. 'any' is engine-internal: it lives only on AND inputs,
  *  OR ports before resolution, End's `result` and the synthesized `await` gate —
