@@ -123,10 +123,12 @@ export const BOOKEND_EXECUTION_IDS = Object.freeze(['x:preflight:1', 'x:done:1',
 export const SYNC_EXECUTION_ID = 'x:sync:1';
 
 /** Structural ceilings the validator enforces (override per call with
- *  `validateGraph(tpl, portsFn, { limits })`). */
+ *  `validateGraph(tpl, portsFn, { limits })`).
+ *  Raised for DDN: SFAP-MLAI-DO Include mega-graph (pre-Included Fragments flatten
+ *  past the old 80/200 caps — epic #2 / lab issue #12). */
 export const LIMITS = Object.freeze({
-  maxNodes: 80,
-  maxWires: 200,
+  maxNodes: 200,
+  maxWires: 400,
   maxPortsPerSide: MAX_PORTS_PER_SIDE,
   minArity: 2,
   maxArity: MAX_PORTS_PER_SIDE,
