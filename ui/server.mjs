@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { runsOn } from '../src/shared/connections.mjs';
+import { slimStepperForWire, slimWsPayload } from '../src/shared/graph/wire-stepper.mjs';
 
 import { preflightNode } from '../src/core/preflight-node.mjs';
 import { preflightDeps } from '../src/core/preflight-deps.mjs';
@@ -1136,7 +1137,7 @@ wss.on('connection', (ws, req) => {
 function send(ws, obj) {
   if (ws.readyState === ws.OPEN) {
     try {
-      ws.send(JSON.stringify(obj));
+      ws.send(JSON.stringify(slimWsPayload(obj)));
     } catch {
       /* ignore individual socket failures */
     }
@@ -1357,7 +1358,7 @@ function summarizeRuns() {
   // Running badge over an empty Running list.
   return [...runs.values()].filter((r) => r.kind !== 'scriptbench' && r.kind !== 'action').map((r) => ({
     runId: r.id,
-    stepper: r.orch?.state?.stepper ?? null,
+    stepper: slimStepperForWire(r.orch?.state?.stepper ?? null),
     pipelineId: r.pipelineId || null,
     projectDir: r.projectDir,
     title: r.title,

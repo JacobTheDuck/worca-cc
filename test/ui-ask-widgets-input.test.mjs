@@ -368,3 +368,62 @@ test('text secret: masked, never handed the value, untouched collects nothing; u
     } },
   ]);
 });
+
+test('md-textarea: Text / Preview tabs, raw markdown SoT, preview via trackMarkdown', async () => {
+  const painted = [];
+  const markdown = (text) => {
+    painted.push(text);
+    const frag = doc.createDocumentFragment();
+    frag.appendChild(doc.createTextNode(`MD:${text}`));
+    return { kind: 'md', frag };
+  };
+  const f = mount(askOf(
+    [{ widget: 'md-textarea', field: 'body', label: 'Pitch', rows: 6, placeholder: '# hello' }],
+    { body: { type: 'string', maxLength: 1000 } },
+    { required: ['body'] },
+  ), { markdown, values: { body: '# Title\n\npara' } });
+  const host = f.el.querySelector('.af-md-edit');
+  assert.ok(host, 'md-textarea host');
+  const ta = host.querySelector('textarea.af-md-input');
+  assert.equal(ta.rows, 6);
+  assert.equal(ta.placeholder, '# hello');
+  assert.equal(ta.value, '# Title\n\npara');
+  assert.equal(ta.hidden, false);
+  const tabs = [...host.querySelectorAll('.af-md-tab')];
+  assert.deepEqual(tabs.map((t) => t.textContent), ['Text', 'Preview']);
+  assert.deepEqual(tabs.map((t) => t.getAttribute('aria-selected')), ['true', 'false']);
+  const pv = host.querySelector('.af-md-preview');
+  assert.equal(pv.hidden, true);
+
+  ta.value = '## Draft'; input(ta);
+  assert.equal(f.snapshot().body, '## Draft');
+
+  click(tabs[1]);
+  assert.deepEqual(tabs.map((t) => t.getAttribute('aria-selected')), ['false', 'true']);
+  assert.equal(ta.hidden, true);
+  assert.equal(pv.hidden, false);
+  f.paintMarkdown();
+  assert.ok(painted.includes('## Draft'), 'preview tracks the current draft');
+  assert.match(pv.textContent, /## Draft|MD:## Draft/);
+
+  click(tabs[0]);
+  assert.equal(ta.hidden, false);
+  assert.equal(pv.hidden, true);
+  assert.equal(ta.value, '## Draft', 'Text keeps raw markdown after Preview');
+  assert.deepEqual(f.collect().errors, []);
+});
+
+test('md-wysiwyg: falls back to textarea when TipTap cannot load (jsdom)', () => {
+  const f = mount(askOf(
+    [{ widget: 'md-wysiwyg', field: 'body', label: 'Pitch', rows: 5, placeholder: 'md…' }],
+    { body: { type: 'string' } },
+  ), { values: { body: '# seed' } });
+  const host = f.el.querySelector('.af-md-wysiwyg');
+  assert.ok(host);
+  assert.equal(host.dataset.experimental, 'md-wysiwyg');
+  const ta = host.querySelector('textarea.af-md-wysiwyg-fallback');
+  assert.equal(ta.value, '# seed');
+  assert.equal(ta.rows, 5);
+  ta.value = 'edited'; input(ta);
+  assert.equal(f.snapshot().body, 'edited');
+});

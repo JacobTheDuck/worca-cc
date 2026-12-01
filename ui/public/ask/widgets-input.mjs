@@ -156,6 +156,215 @@ function textareaWidget(item, ctx) {
   return fieldShell(item, ctx, ta);
 }
 
+/**
+ * Text / Preview markdown editor — same answer contract as textarea. Preview paints the
+ * CURRENT draft through ctx.trackMarkdown (host marked+DOMPurify); Text keeps raw markdown.
+ * House idiom: workspace description / comment composer / ship-it (app.js setMdEditMode).
+ */
+function mdTextareaWidget(item, ctx) {
+  const s = ctx.schemaOf(item.field);
+  const host = h(ctx.doc, 'div', 'af-md-edit');
+  const tabs = h(ctx.doc, 'div', 'af-md-tabs tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', (item.label || item.field || 'Markdown') + ' editor');
+  const tabText = h(ctx.doc, 'button', 'af-md-tab tab', 'Text');
+  tabText.type = 'button';
+  tabText.setAttribute('role', 'tab');
+  tabText.dataset.mode = 'text';
+  tabText.setAttribute('aria-selected', 'true');
+  const tabPreview = h(ctx.doc, 'button', 'af-md-tab tab', 'Preview');
+  tabPreview.type = 'button';
+  tabPreview.setAttribute('role', 'tab');
+  tabPreview.dataset.mode = 'preview';
+  tabPreview.setAttribute('aria-selected', 'false');
+  tabs.append(tabText, tabPreview);
+
+  const ta = ctx.doc.createElement('textarea');
+  ta.className = 'af-inp af-area af-md-input';
+  ta.rows = Number(item.rows) > 0 ? Number(item.rows) : 8;
+  if (item.placeholder) ta.placeholder = String(item.placeholder);
+  if (s.maxLength != null) ta.maxLength = Number(s.maxLength);
+  ta.value = ctx.get(item.field) == null ? '' : String(ctx.get(item.field));
+  prepControl(ta, item, ctx);
+
+  const pv = h(ctx.doc, 'div', 'af-md-preview md-preview af-md');
+  pv.hidden = true;
+
+  const setMode = (preview) => {
+    tabText.setAttribute('aria-selected', String(!preview));
+    tabPreview.setAttribute('aria-selected', String(preview));
+    ta.hidden = preview;
+    pv.hidden = !preview;
+    if (!preview) {
+      if (!ctx.readonly) { try { ta.focus(); } catch { /* detached */ } }
+      return;
+    }
+    // Preview hides the textarea; focus the tab so focus-within / key handlers stay in the field.
+    try { tabPreview.focus(); } catch { /* detached */ }
+    ctx.trackMarkdown(pv, ta.value);
+  };
+  tabText.addEventListener('click', () => setMode(false));
+  tabPreview.addEventListener('click', () => setMode(true));
+  ta.addEventListener('input', () => {
+    ctx.set(item.field, ta.value);
+    // Live preview only when that tab is open (matches setMdEditMode).
+    if (!pv.hidden) ctx.trackMarkdown(pv, ta.value);
+  });
+  if (ctx.readonly) { tabText.disabled = true; tabPreview.disabled = true; }
+  host.append(tabs, ta, pv);
+  return fieldShell(item, ctx, host);
+}
+
+/**
+ * TipTap + Turndown are vendored as one same-origin ESM bundle (shell CSP is
+ * script-src 'self' — esm.sh CDN imports are blocked). Marked stays on the
+ * existing /vendor/marked route.
+ */
+const TIPTAP_BUNDLE_URL = '/ask/vendor/tiptap-md-wysiwyg.bundle.mjs';
+const MARKED_URL = '/vendor/marked/marked.esm.js';
+
+let tipTapBundle = null; // Promise<{ Editor, StarterKit, Turndown, marked }> | null
+function loadTipTapBundle() {
+  if (!tipTapBundle) {
+    tipTapBundle = Promise.all([
+      import(/* @vite-ignore */ TIPTAP_BUNDLE_URL),
+      import(/* @vite-ignore */ MARKED_URL),
+    ]).then(([tt, mk]) => ({
+      Editor: tt.Editor,
+      StarterKit: tt.StarterKit || tt.default?.StarterKit,
+      Turndown: tt.Turndown || tt.default?.Turndown,
+      marked: mk.marked,
+    })).catch((err) => { tipTapBundle = null; throw err; });
+  }
+  return tipTapBundle;
+}
+
+/**
+ * Experimental WYSIWYG markdown editor (TipTap, local vendor). Stores/exports a
+ * markdown string like textarea. Until TipTap loads (or if it fails), a plain
+ * textarea is the SoT.
+ */
+function mdWysiwygWidget(item, ctx) {
+  const s = ctx.schemaOf(item.field);
+  const host = h(ctx.doc, 'div', 'af-md-wysiwyg');
+  host.dataset.experimental = 'md-wysiwyg';
+  const note = h(ctx.doc, 'p', 'af-help af-md-wysiwyg-note',
+    'Experimental TipTap WYSIWYG. Loading…');
+  const ta = ctx.doc.createElement('textarea');
+  ta.className = 'af-inp af-area af-md-wysiwyg-fallback';
+  ta.rows = Number(item.rows) > 0 ? Number(item.rows) : 12;
+  if (item.placeholder) ta.placeholder = String(item.placeholder);
+  if (s.maxLength != null) ta.maxLength = Number(s.maxLength);
+  ta.value = ctx.get(item.field) == null ? '' : String(ctx.get(item.field));
+  prepControl(ta, item, ctx);
+  ta.addEventListener('input', () => ctx.set(item.field, ta.value));
+
+  const surface = h(ctx.doc, 'div', 'af-md-wysiwyg-surface');
+  surface.hidden = true;
+  const toolbar = h(ctx.doc, 'div', 'af-md-wysiwyg-toolbar');
+  toolbar.setAttribute('role', 'toolbar');
+  toolbar.setAttribute('aria-label', 'Formatting');
+  const mount = h(ctx.doc, 'div', 'af-md-wysiwyg-editor af-inp');
+  surface.append(toolbar, mount);
+  host.append(note, ta, surface);
+
+  if (ctx.readonly) {
+    note.textContent = 'Experimental TipTap WYSIWYG (read-only).';
+    return fieldShell(item, ctx, host);
+  }
+
+  // jsdom / non-http: keep textarea SoT. TipTap only when same-origin vendor can load.
+  const proto = ctx.doc.defaultView && ctx.doc.defaultView.location && ctx.doc.defaultView.location.protocol;
+  const canLoad = proto === 'http:' || proto === 'https:';
+  if (!canLoad) {
+    note.textContent = 'TipTap skipped — plain textarea fallback.';
+    return fieldShell(item, ctx, host);
+  }
+
+  let editor = null;
+  let disposed = false;
+  ctx.own(() => {
+    disposed = true;
+    if (editor) { try { editor.destroy(); } catch { /* ignore */ } editor = null; }
+  });
+
+  const mdFromHtml = (Turndown, html) => {
+    const td = new Turndown({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
+    return td.turndown(html || '');
+  };
+  const htmlFromMd = (marked, md) => {
+    try { return marked.parse(String(md || ''), { async: false }); }
+    catch { return `<p>${String(md || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</p>`; }
+  };
+
+  const btn = (label, cmd, attrs = {}) => {
+    const b = h(ctx.doc, 'button', 'af-md-wysiwyg-btn', label);
+    b.type = 'button';
+    b.title = label;
+    for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v);
+    b.addEventListener('click', () => {
+      if (!editor) return;
+      if (cmd === 'heading') editor.chain().focus().toggleHeading({ level: 2 }).run();
+      else if (cmd === 'bullet') editor.chain().focus().toggleBulletList().run();
+      else if (cmd === 'ordered') editor.chain().focus().toggleOrderedList().run();
+      else if (cmd === 'code') editor.chain().focus().toggleCodeBlock().run();
+      else if (cmd === 'bold') editor.chain().focus().toggleBold().run();
+      else if (cmd === 'italic') editor.chain().focus().toggleItalic().run();
+    });
+    return b;
+  };
+
+  // Large living pitches (implement HITL) must not auto-mount TipTap — parsing + layout
+  // freezes the whole UI. Textarea stays SoT; rich edit is opt-in.
+  const MD_WYSIWYG_AUTO_MAX = 6000;
+  const startTipTap = () => {
+    note.textContent = 'Experimental TipTap WYSIWYG. Loading…';
+    void loadTipTapBundle().then(({ Editor, StarterKit, Turndown, marked }) => {
+      if (disposed || ctx.isDisposed()) return;
+      if (typeof Editor !== 'function' || !StarterKit || typeof Turndown !== 'function' || typeof marked?.parse !== 'function') {
+        throw new Error('TipTap vendor bundle missing exports');
+      }
+      toolbar.replaceChildren(
+        btn('B', 'bold', { 'aria-label': 'Bold' }),
+        btn('I', 'italic', { 'aria-label': 'Italic' }),
+        btn('H2', 'heading', { 'aria-label': 'Heading' }),
+        btn('•', 'bullet', { 'aria-label': 'Bullet list' }),
+        btn('1.', 'ordered', { 'aria-label': 'Numbered list' }),
+        btn('</>', 'code', { 'aria-label': 'Code block' }),
+      );
+      editor = new Editor({
+        element: mount,
+        extensions: [StarterKit],
+        content: htmlFromMd(marked, ta.value),
+        editable: !ctx.readonly,
+        onUpdate: ({ editor: ed }) => {
+          const md = mdFromHtml(Turndown, ed.getHTML());
+          ta.value = md;
+          ctx.set(item.field, md);
+        },
+      });
+      ta.hidden = true;
+      surface.hidden = false;
+      note.textContent = 'Experimental TipTap WYSIWYG — exports markdown on Submit.';
+    }).catch(() => {
+      if (disposed || ctx.isDisposed()) return;
+      note.textContent = 'TipTap unavailable — plain textarea fallback.';
+    });
+  };
+
+  if (ta.value.length > MD_WYSIWYG_AUTO_MAX) {
+    note.textContent = 'Large document — plain textarea (keeps the page responsive).';
+    const rich = h(ctx.doc, 'button', 'btn btn-sm af-md-wysiwyg-rich', 'Open rich editor');
+    rich.type = 'button';
+    rich.addEventListener('click', () => { rich.disabled = true; startTipTap(); });
+    host.insertBefore(rich, ta);
+  } else {
+    startTipTap();
+  }
+
+  return fieldShell(item, ctx, host);
+}
+
 function numberWidget(item, ctx) {
   const s = ctx.schemaOf(item.field);
   const inp = ctx.doc.createElement('input');
@@ -622,6 +831,8 @@ export { galleryPicker };
 export const INPUT_WIDGETS_TABLE = Object.freeze({
   text: textWidget,
   textarea: textareaWidget,
+  'md-textarea': mdTextareaWidget,
+  'md-wysiwyg': mdWysiwygWidget,
   number: numberWidget,
   slider: sliderWidget,
   toggle: toggleWidget,
