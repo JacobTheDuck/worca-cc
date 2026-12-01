@@ -34,7 +34,7 @@ export function serializeTemplate(template) {
 }
 
 /** The template's top-level extras besides nodes and wires, in output order. */
-export const TEMPLATE_EXTRAS = Object.freeze(['canvas', 'codeGraph', 'sessions']);
+export const TEMPLATE_EXTRAS = Object.freeze(['canvas', 'codeGraph', 'sessions', 'include']);
 
 /** The sparse session settings map (spec §4): an entry survives only for a well-formed sid that some AGENT card names
  *  in `config.session`, and only when it holds a key (an empty entry IS the default). Sids sorted, for a stable
@@ -55,14 +55,27 @@ export function normalizeSessions(raw, nodes) {
 /** `src`'s extras, each only when present and well formed: canvas all-or-nothing (a half-written canvas is worse than
  *  none), codeGraph only when `false` (absent = build the per-run code graph), sessions per normalizeSessions against
  *  `nodes`. Every copy site spreads THIS — never a hand list (the two codeGraph drops were hand lists). */
+function normalizeInclude(raw) {
+  if (!isObject(raw)) return null;
+  const inputs = Array.isArray(raw.inputs) ? raw.inputs.filter((e) => isObject(e) && typeof e.id === 'string' && typeof e.node === 'string' && typeof e.port === 'string') : [];
+  const outputs = Array.isArray(raw.outputs) ? raw.outputs.filter((e) => isObject(e) && typeof e.id === 'string' && typeof e.node === 'string' && typeof e.port === 'string') : [];
+  if (!inputs.length && !outputs.length) return null;
+  return {
+    inputs: inputs.map((e) => ({ id: e.id, node: e.node, port: e.port })),
+    outputs: outputs.map((e) => ({ id: e.id, node: e.node, port: e.port })),
+  };
+}
+
 export function pickTemplateExtras(src, nodes = src?.nodes) {
   if (!isObject(src)) return {};
   const canvas = normalizeCanvas(src.canvas);
   const sessions = normalizeSessions(src.sessions, nodes);
+  const include = normalizeInclude(src.include);
   return {
     ...(canvas ? { canvas } : {}),
     ...(src.codeGraph === false ? { codeGraph: false } : {}),
     ...(sessions ? { sessions } : {}),
+    ...(include ? { include } : {}),
   };
 }
 

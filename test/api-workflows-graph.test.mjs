@@ -262,7 +262,7 @@ test('POST /api/workflows answers ONE V1 issue for an over-limit graph', async (
   assert.equal(r.body.error, 'invalid graph');
   assert.equal(r.body.errors.length, 1, `one issue, got ${r.body.errors.length}`);
   assert.equal(r.body.errors[0].code, 'V1');
-  assert.equal(r.body.errors[0].message, 'template has 503 nodes — the limit is 80');
+  assert.equal(r.body.errors[0].message, 'template has 503 nodes — the limit is 200');
   assert.deepEqual(r.body.warnings, []);
   assert.equal(prepare('SELECT COUNT(*) AS n FROM workflows WHERE id = ?').get('wf_too-big').n, 0);
 });

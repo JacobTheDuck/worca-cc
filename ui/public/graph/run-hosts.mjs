@@ -14,6 +14,7 @@
 import { createGraphView } from './view.mjs';
 import { applyDecor, manifestAgents, manifestNodes, manifestPortsFn, manifestTemplate } from './run-decor.mjs';
 import { fitBounds, ZOOM_STEP } from '../../../src/shared/graph/geometry.mjs';
+import { graphNeedsLazyPaint } from '../../../src/shared/graph/wire-stepper.mjs';
 
 export const STATIC_HOST_H = 300;      // D5: the Running list card's graph height
 export const STATIC_INSET = 32;        // wrap padding allowance on both axes (16 each side)
@@ -89,7 +90,9 @@ const nodeSig = (stepper) => manifestNodes(stepper).map((n) => n.id).join(',');
 export function mountRunGraph(hostEl, opts = {}) {
   const { mode = 'monitor', doc = hostEl.ownerDocument, raf = null, viewport = null,
     onRowClick = null, onGateClick = null, onResultClick = null, nodeClicks = false, modelLabel = null, now = () => Date.now(),
-    fill = false, onSessionClick = null, sessionVerified = undefined, sessionsOn = undefined } = opts;
+    fill = false, onSessionClick = null, sessionVerified = undefined, sessionsOn = undefined,
+    // Opt-in only: paintGraphFor's "Load graph" path. Chat tiles / hello must never auto-paint mega-graphs.
+    forceLargeGraph = false } = opts;
   const wrap = hostEl.closest('.run-flow-wrap') || hostEl.parentElement || hostEl;
   const win = doc.defaultView || globalThis;
   const isStatic = mode === 'static', isFocus = mode === 'focus', isCard = mode === 'card';
@@ -343,6 +346,15 @@ export function mountRunGraph(hostEl, opts = {}) {
 
   function update(nextRunId, nextStepper, nextDecor) {
     const runChanged = nextRunId !== runId;
+    // Hard cap: chat tiles and any path that bypasses paintGraphFor must not synchronously
+    // paint include-flattened orch graphs (blanks the whole UI). forceLargeGraph is opt-in.
+    if (!forceLargeGraph && graphNeedsLazyPaint(nextStepper)) {
+      if (view) { view.destroy(); view = null; lastFit = null; bound = false; }
+      if (runChanged) { runId = nextRunId; expanded = null; focus = []; touchedAt = 0; followPending = false; }
+      stepper = nextStepper; decor = nextDecor;
+      hostEl.replaceChildren();
+      return;
+    }
     const structural = !view || runChanged || nodeSig(nextStepper) !== nodeSig(stepper);
     const sameBag = !structural && nextDecor === decor;
     if (runChanged) { runId = nextRunId; expanded = null; lastFit = null; focus = []; touchedAt = 0; followPending = false; }   // one node open per surface; a new run is a new build

@@ -1516,3 +1516,54 @@ test('a `fill` monitor host (the chat run card\'s Expand overlay) fits into its 
   m.destroy();
   mon.m.destroy();
 });
+
+test('paintGraphFor parks a huge graph behind a "Load graph" button, then mounts it on demand', async () => {
+  const window = await bootApp();
+  const np = window.__np;
+  const doc = window.document;
+  const host = hostPair(doc);
+  const r = np.makeRun({ runId: 'big1', title: 't', projectDir: '/p', status: 'running' });
+  const nodes = Array.from({ length: 120 }, (_, i) => ({
+    id: `n_${i}`, kind: 'agent', key: 'planner', x: i * 10, y: 0, label: `P${i}`, color: 'violet',
+    ports: { inputs: [{ id: 'task', type: 'md', loop: false }], outputs: [{ id: 'plan', type: 'md', when: 'always' }], await: true },
+  }));
+  const BIG = { version: 2, template: { id: 'wf_big', name: 'Big' }, graph: { nodes, wires: [] } };
+  np.onState(r, { status: 'running', stepper: BIG, active: [], steps: [] });
+  np.paintGraphFor(host, r.stepper, np.runDecorFor(r, 'monitor'), []);
+  assert.equal(host.querySelector('.gv-world'), null, 'no renderer mounted above the node threshold');
+  const btn = host.querySelector('.gv-lazy .gv-lazy-load');
+  assert.ok(btn, 'a Load graph button is offered');
+  assert.match(host.querySelector('.gv-lazy-msg').textContent, /120 nodes/);
+  np.paintGraphFor(host, r.stepper, np.runDecorFor(r, 'monitor'), []);
+  assert.equal(host.querySelectorAll('.gv-lazy').length, 1, 'a repaint keeps ONE placeholder');
+  btn.click();
+  await new Promise((res) => setTimeout(res, 80));
+  assert.ok(host.querySelector('.gv-world'), 'the graph mounts after the click');
+  assert.equal(host.querySelector('.gv-lazy'), null, 'and the placeholder is gone');
+});
+
+test('mountRunGraph refuses to paint a huge graph unless forceLargeGraph is set', async () => {
+  const { mountRunGraph } = await import('../ui/public/graph/run-hosts.mjs');
+  const { WIRE_GRAPH_MAX_NODES } = await import('../src/shared/graph/wire-stepper.mjs');
+  const window = await bootApp();
+  const doc = window.document;
+  const host = doc.createElement('div');
+  host.className = 'run-flow';
+  const wrap = doc.createElement('div');
+  wrap.className = 'run-flow-wrap';
+  wrap.appendChild(host);
+  doc.body.appendChild(wrap);
+  const nodes = Array.from({ length: WIRE_GRAPH_MAX_NODES + 5 }, (_, i) => ({
+    id: `n_${i}`, kind: 'agent', key: 'planner', x: i * 10, y: 0, label: `P${i}`, color: 'violet',
+    ports: { inputs: [{ id: 'task', type: 'md', loop: false }], outputs: [{ id: 'plan', type: 'md', when: 'always' }], await: true },
+  }));
+  const BIG = { version: 2, template: { id: 'wf_big', name: 'Big' }, graph: { nodes, wires: [] } };
+  const blocked = mountRunGraph(host, { mode: 'focus', doc });
+  blocked.update('run1', BIG, {});
+  assert.equal(host.querySelector('.gv-world'), null, 'mega-graph is not auto-painted');
+  blocked.destroy();
+  const forced = mountRunGraph(host, { mode: 'focus', doc, forceLargeGraph: true });
+  forced.update('run1', BIG, {});
+  assert.ok(host.querySelector('.gv-world'), 'forceLargeGraph mounts on demand');
+  forced.destroy();
+});

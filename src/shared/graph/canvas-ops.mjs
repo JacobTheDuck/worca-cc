@@ -43,6 +43,7 @@ export const NODE_CONFIG = Object.freeze({
   agent: { model: isStr, effort: isStr, fanOut: isBool, askQuestions: isBool, awaitAll: isBool, subagentModel: isStr, subagentEffort: isStr,
     session: (v) => typeof v === 'string' && SESSION_ID_RE.test(v) },
   script: { params: isObj, timeoutMs: isInt(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS), awaitAll: isBool, paramsPort: isBool, ports: isObj },
+  workflow: { bind: isObj, awaitAll: isBool },
   task: { planStoreSeed: isBool },
   end: {},
   and: { arity: isInt(2, 8) },

@@ -4,9 +4,9 @@
 // the registry, the plugin validator, the server and the browser read the same tables.
 
 /** Bumped when a widget is added. A layout item may say `requires: { askCatalog: n }`. */
-export const ASK_CATALOG_VERSION = 1;
+export const ASK_CATALOG_VERSION = 2;
 
-export const INPUT_WIDGETS = Object.freeze(['text', 'textarea', 'number', 'slider', 'toggle', 'date',
+export const INPUT_WIDGETS = Object.freeze(['text', 'textarea', 'md-textarea', 'md-wysiwyg', 'number', 'slider', 'toggle', 'date',
   'select', 'multiselect', 'rank', 'table-select', 'review-list', 'gallery']);
 export const DISPLAY_WIDGETS = Object.freeze(['markdown', 'callout', 'image', 'gallery', 'compare', 'pdf',
   'code', 'diff', 'table', 'json', 'file-list', 'media']);
@@ -27,6 +27,10 @@ export const LAYOUT_ITEM_KEYS = Object.freeze({
   // server-side — the value never reaches a browser, an LLM or the stored ask.
   text: Object.freeze(['placeholder', 'mono', 'secret', 'envDefault']),
   textarea: Object.freeze(['placeholder', 'rows']),
+  // Text / Preview markdown editor (house marked+DOMPurify). Same answer as textarea.
+  'md-textarea': Object.freeze(['placeholder', 'rows']),
+  // Experimental TipTap WYSIWYG (local /ask/vendor bundle). Same answer as textarea; falls back to plain textarea if TipTap cannot load.
+  'md-wysiwyg': Object.freeze(['placeholder', 'rows']),
   number: Object.freeze(['unit', 'placeholder']),
   slider: Object.freeze(['unit', 'minLabel', 'maxLabel']),
   toggle: Object.freeze([]),
@@ -59,14 +63,13 @@ const LAYOUT = new Set(LAYOUT_WIDGETS);
 
 /** The answer-schema types each input widget can fill. */
 const PAIRING = Object.freeze({
-  text: ['string'], textarea: ['string'], date: ['string'],
+  text: ['string'], textarea: ['string'], 'md-textarea': ['string'], 'md-wysiwyg': ['string'], date: ['string'],
   number: ['number', 'integer'], slider: ['number', 'integer'],
   toggle: ['boolean'],
   select: ['string', 'number', 'integer'],
   multiselect: ['array'], rank: ['array'], 'review-list': ['array'],
   'table-select': ['string', 'array'], gallery: ['string', 'array'],
 });
-
 export const isKnownWidget = (name) => INPUT.has(name) || DISPLAY.has(name) || LAYOUT.has(name);
 
 /** 'input' | 'display' | 'layout' | null. `gallery` is the one name in two classes:

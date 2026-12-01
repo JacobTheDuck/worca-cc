@@ -40942,7 +40942,7 @@ async function applyPreset(id) {
     await loadGuardrailsInto(s.guardrailsId || 'permissive');   // keeps a missing set in preset mode
     state.mcpOptOut = [...(s.mcpOptOut || [])];
     renderMcpRuns();
-    el.mock.checked = !!s.mock;
+    paintMock(!!s.mock);   // keep #mock-switch visual in sync (checkbox alone desyncs the switch)
     if (el.nightMode) el.nightMode.checked = !!s.nightMode;
     state.sync.autoSync = typeof s.syncBeforeStart === 'boolean' ? s.syncBeforeStart : null;
     if (state.runTarget === 'workspace') {

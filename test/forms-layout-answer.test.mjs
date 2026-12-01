@@ -2,6 +2,7 @@
 // gate-3 collection and file references (ask-forms P1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ASK_CATALOG_VERSION } from '../src/shared/forms/catalog.mjs';
 import { effectiveItem, childrenOf, walkLayout, whenOk, visibleFields, widgetsUsed } from '../src/shared/forms/layout.mjs';
 import { autoAnswer, collectAnswer, checkAskData, fileRefs, fileAccepts } from '../src/shared/forms/answer.mjs';
 import { resolveAnswerSchema } from '../src/shared/forms/schema.mjs';
@@ -10,13 +11,14 @@ import { checkRows } from './helpers/rows.mjs';
 
 const codes = (r) => r.errors.map((e) => `${e.path}:${e.code}`);
 const collect = (form, data, raw) => collectAnswer(form, resolveAnswerSchema(form.answer, data), raw);
+const newer = ASK_CATALOG_VERSION + 1;
 
 test('effectiveItem: known → itself; unknown or too new → fallback; neither → null', () => {
   const text = { widget: 'text', field: 'a' };
   assert.equal(effectiveItem(text), text);
   assert.equal(effectiveItem({ widget: 'signature', fallback: text }), text);
-  assert.equal(effectiveItem({ widget: 'text', requires: { askCatalog: 2 }, fallback: text }), text, 'a known widget that needs a newer catalog falls back');
-  assert.equal(effectiveItem({ widget: 'text', requires: { askCatalog: 2 } }, 2).widget, 'text');
+  assert.equal(effectiveItem({ widget: 'text', requires: { askCatalog: newer }, fallback: text }), text, 'a known widget that needs a newer catalog falls back');
+  assert.equal(effectiveItem({ widget: 'text', requires: { askCatalog: newer } }, newer).widget, 'text');
   assert.equal(effectiveItem({ widget: 'signature' }), null);
   assert.equal(effectiveItem({ widget: 'a', fallback: { widget: 'b', fallback: { widget: 'text' } } }).widget, 'text');
   assert.equal(effectiveItem(null), null);

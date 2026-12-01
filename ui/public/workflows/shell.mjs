@@ -23,11 +23,12 @@ export const FLOW_CARDS = Object.freeze([
 const SINGLETONS = new Set(['task', 'end']);
 const ZOOM_STEP = 1.2;
 
-/** A Library/DnD payload {kind:'agent'|'script'|flow, key?} → the composer's spawn() entry. */
+/** A Library/DnD payload {kind:'agent'|'script'|'workflow'|flow, key?} → the composer's spawn() entry. */
 export function toSpawnEntry(p) {
   if (!p || typeof p !== 'object') return null;
   if (p.kind === 'agent') return p.key ? { key: String(p.key) } : null;
   if (p.kind === 'script') return p.key ? { kind: 'script', key: String(p.key) } : null;
+  if (p.kind === 'workflow') return p.key ? { kind: 'workflow', key: String(p.key) } : null;
   return FLOW_CARDS.some((f) => f.kind === p.kind) ? { kind: p.kind } : null;
 }
 

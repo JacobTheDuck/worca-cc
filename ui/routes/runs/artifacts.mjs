@@ -121,6 +121,15 @@ app.get('/api/runs/:id/live-diff', async (req, res) => {
   }
 });
 
+// GET /api/runs/:id/graph — full in-memory stepper for a LIVE run (UUID or pipeline id).
+// WS hello/state slim include-flattened graphs; "Load graph" fetches the real one on demand.
+app.get('/api/runs/:id/graph', (req, res) => {
+  const entry = liveRunEntry(req.params.id);
+  const stepper = entry?.orch?.state?.stepper;
+  if (!stepper) return res.status(404).json({ error: 'run not live or has no graph' });
+  res.json({ stepper });
+});
+
 // Download the durable done-path diff as an alternate recovery route for a
 // retained worktree. The filename is fixed; callers cannot supply a path.
 app.get('/api/runs/:id/recovery-patch', async (req, res) => {

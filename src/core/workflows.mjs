@@ -445,12 +445,29 @@ export async function listWorkflows({ includeArchived = false, includeDisabled =
  * @param {Record<string,object>} [scripts] injected script registry; the live one otherwise
  * @throws {Error} code 'INVALID_GRAPH', `issues` = the validator's error list
  */
-function assertValidGraph(tpl, registry, scripts) {
+
+async function loadWorkflowForInclude(id) {
+  const fromDb = await readWorkflow(id);
+  if (fromDb) return fromDb;
+  try {
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const root = process.env.WORCA_HOME || process.cwd();
+    const file = path.join(root, '.worca-cc', 'workflows', `${id}.json`);
+    const raw = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (raw && Number(raw.version) === 2) return { ...raw, id: raw.id || id };
+  } catch {}
+  return null;
+}
+
+async function assertValidGraph(tpl, registry, scripts) {
   const reg = registry && typeof registry === 'object' ? registry : loadAgentRegistry();
   const scr = scripts && typeof scripts === 'object' ? scripts : loadScriptRegistry({ agentKeys: Object.keys(reg) });
+  const { expandWorkflowIncludes } = await import('../shared/graph/inline-workflow.mjs');
+  const flat = await expandWorkflowIncludes(tpl, { loadWorkflow: (id) => loadWorkflowForInclude(id) });
   // Reserved built-ins are the server's own templates: they may carry an agent that
   // declares placeable:false (wf_workspace_scan's scanner). A saved row never has a reserved id.
-  const { ok, errors } = validateGraph(tpl, registryPortsFn(reg, scr), { allowUnplaceable: isReservedWorkflowId(tpl.id) });
+  const { ok, errors } = validateGraph(flat, registryPortsFn(reg, scr), { allowUnplaceable: isReservedWorkflowId(tpl.id) });
   if (ok) return;
   throw Object.assign(
     new Error(`workflow "${tpl.id}" no longer matches the agents it uses: `
@@ -482,7 +499,7 @@ export async function assertRunnableWorkflow(id, { registry, scripts, checkGraph
         + `enable the plugin (the Marketplace page, or: worca plugin enable ${plugin}) to use it`), { code: 'PLUGIN_DISABLED' });
     }
     // A v1 row is not a graph: engine-select owns its refusal (V1_RUN_RETIRED).
-    if (checkGraph && live.version === 2) assertValidGraph(live, registry, scripts);
+    if (checkGraph && live.version === 2) await assertValidGraph(live, registry, scripts);
     return live;
   }
   const archived = await readWorkflow(wanted, { includeArchived: true });
@@ -677,9 +694,14 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
   const stored = await readWorkflow(workflowId);
   if (!stored) throw new Error(`unknown workflowId "${workflowId}"`);
   if (stored.version !== 2) throw new Error('template is not a graph — runs on the v1 engine');
+  // Flatten workflow-include macros before overlays / scheduling.
+  const { expandWorkflowIncludes } = await import('../shared/graph/inline-workflow.mjs');
+  const expanded = await expandWorkflowIncludes(stored, {
+    loadWorkflow: (id) => loadWorkflowForInclude(id),
+  });
   // The RESOLVED template: a private deep copy (the alias row spreads a deep-frozen
   // constant) whose agent nodes carry the RESOLVED key after workspace substitution.
-  const tpl = structuredClone(stored);
+  const tpl = structuredClone(expanded);
   const reg = registry && typeof registry === 'object' ? registry : {};
   const scripts = opts.scripts && typeof opts.scripts === 'object' ? opts.scripts : loadScriptRegistry({ agentKeys: Object.keys(reg) });
   const isWorkspace = !!opts.isWorkspace;

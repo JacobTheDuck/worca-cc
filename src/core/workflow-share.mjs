@@ -26,7 +26,30 @@ import { registryPortsFn } from './graph/registry-ports.mjs';
 import { validateGraph, AGENT_TUNABLES } from '../shared/graph/validate.mjs';
 import { effectiveScriptParams, CONFIRM_PARAM_TYPES } from '../shared/graph/script-meta.mjs';
 import { pickTemplateExtras } from '../shared/graph/template.mjs';
+import { expandWorkflowIncludes } from '../shared/graph/inline-workflow.mjs';
 import { readWorkflow, writeGraphWorkflow } from './workflows.mjs';
+
+async function loadIncludeWorkflow(id) {
+  const fromDb = await readWorkflow(id, { includeArchived: false });
+  if (fromDb) return fromDb;
+  // Lab fragments (wf_submit-only-collab): not runnable alone — load from WORCA_HOME.
+  try {
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const root = process.env.WORCA_HOME || process.cwd();
+    const file = path.join(root, '.worca-cc', 'workflows', `${id}.json`);
+    const raw = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (raw && Number(raw.version) === 2) return { ...raw, id: raw.id || id };
+  } catch { /* fall through */ }
+  return null;
+}
+
+/** Expand workflow-include macros, then return the flat graph for validate/store. */
+async function expandGraph(graph) {
+  const flat = await expandWorkflowIncludes(graph, { loadWorkflow: loadIncludeWorkflow });
+  const { include, ...rest } = flat;
+  return rest;
+}
 
 /** How many `Name (n)` retries an import makes before giving up. */
 export const SUFFIX_CAP = 20;
@@ -166,13 +189,14 @@ function prepareGraph(body, { keepId, name }) {
     throw err('v1 pipeline templates are no longer accepted — save a graph (version 2)', 'BAD_REQUEST');
   }
   const override = typeof name === 'string' ? name.trim() : '';
+  const nodes = Array.isArray(body.nodes) ? body.nodes : [];
   const graph = {
     id: keepId && typeof body.id === 'string' ? body.id : undefined,
     name: override || (typeof body.name === 'string' ? body.name.trim() : ''),
     domain: typeof body.domain === 'string' ? body.domain : undefined,
-    nodes: Array.isArray(body.nodes) ? body.nodes : [],
+    nodes,
     wires: Array.isArray(body.wires) ? body.wires : [],
-    ...pickTemplateExtras(body, Array.isArray(body.nodes) ? body.nodes : []),
+    ...pickTemplateExtras(body, nodes),
   };
   if (!graph.name) throw err('name is required', 'BAD_REQUEST');
   return graph;
@@ -216,16 +240,18 @@ async function validateForSave(graph, { registry, scripts, agentsDir }) {
  * @throws code 'SCRIPTS_UNCONFIRMED' (`.scriptNodes`) — nothing was written
  */
 export async function saveGraphWorkflow(body, { registry, agentsDir, origin = null, confirmScripts = false, acceptScripts = null } = {}) {
-  const graph = prepareGraph(body || {}, { keepId: true });
-  const { warnings, scripts } = await validateForSave(graph, { registry, agentsDir });
+  const prepared = prepareGraph(body || {}, { keepId: true });
+  // Validate the expanded form; persist the authored form (keeps workflow includes).
+  const flat = await expandGraph(prepared);
+  const { warnings, scripts } = await validateForSave(flat, { registry, agentsDir });
   if (confirmScripts === true) {
-    const scriptNodes = listScriptNodes(graph, scripts);
+    const scriptNodes = listScriptNodes(flat, scripts);
     if (scriptNodes.length && !scriptNodesConfirmed(acceptScripts, scriptNodes)) {
       throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}) — review them on the card, then save again`,
         'SCRIPTS_UNCONFIRMED', { scriptNodes });
     }
   }
-  const workflow = await writeGraphWorkflow(typeof origin === 'string' && origin ? { ...graph, origin } : graph, { rejectCollision: true });
+  const workflow = await writeGraphWorkflow(typeof origin === 'string' && origin ? { ...prepared, origin } : prepared, { rejectCollision: true });
   return { workflow, warnings };
 }
 
@@ -247,10 +273,13 @@ const SUFFIX_RE = /\s\((\d+)\)$/;
  * @throws code 'SCRIPTS_UNCONFIRMED' (`.scriptNodes`) — nothing was written
  */
 export async function importGraphWorkflow(body, { name, registry, scripts, agentsDir, dryRun = false, acceptScripts = false } = {}) {
-  const graph = prepareGraph(body || {}, { keepId: false, name });
-  const { warnings, scripts: scr } = await validateForSave(graph, { registry, scripts, agentsDir });
-  const scriptNodes = listScriptNodes(graph, scr);
-  const requestedName = graph.name;
+  const prepared = prepareGraph(body || {}, { keepId: false, name });
+  // Expand includes for validation + script listing; store the authored graph
+  // (with workflow nodes) so the library keeps the macro. resolveGraph expands at run.
+  const flat = await expandGraph(prepared);
+  const { warnings, scripts: scr } = await validateForSave(flat, { registry, scripts, agentsDir });
+  const scriptNodes = listScriptNodes(flat, scr);
+  const requestedName = prepared.name;
   if (dryRun) return { workflow: null, warnings, requestedName, renamed: false, scriptNodes };
   if (scriptNodes.length && acceptScripts !== true) {
     throw err(`this workflow runs commands on this machine (${scriptNodes.map((n) => `${n.displayName} · ${n.nodeId}`).join(', ')}) — review them, then import again with the scripts accepted`,
@@ -262,7 +291,7 @@ export async function importGraphWorkflow(body, { name, registry, scripts, agent
   let candidate = requestedName;
   for (let attempt = 0; attempt <= SUFFIX_CAP; attempt++) {
     try {
-      const workflow = await writeGraphWorkflow({ ...graph, name: candidate }, { rejectCollision: true });
+      const workflow = await writeGraphWorkflow({ ...prepared, name: candidate }, { rejectCollision: true });
       return { workflow, warnings, requestedName, renamed: candidate !== requestedName, scriptNodes };
     } catch (e) {
       if (e?.code === 'RESERVED_NAME') {
