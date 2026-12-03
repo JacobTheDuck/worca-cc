@@ -6597,14 +6597,30 @@ function askFormHost(r, panel, ask) {
     answered.textContent = p.total ? `${p.done} of ${p.total} answered` : '';
     answered.hidden = !p.total;
   };
+  const finishGate = ask && ask.form === 'ddn-orch-finish';
+  const submit = document.createElement('button');
+  submit.type = 'button';
+  submit.className = 'btn btn-primary';
+  submit.dataset.qpanelSubmit = '';
+  submit.appendChild(playIcon());
+  submit.appendChild(document.createTextNode('Submit'));
+  // Finish gate: Submit stays disabled until Finish is on or the prompt has text.
+  const syncFinishSubmit = (collected) => {
+    if (!finishGate) return;
+    const values = (collected && collected.values) || {};
+    const finish = values.finish === true;
+    const prompt = typeof values.prompt === 'string' ? values.prompt.trim() : '';
+    submit.disabled = !(finish || prompt);
+  };
   const handle = renderAskForm(ask, {
     doc: document,
     fileUrl: (index) => askFileUrl(r, ask, index),
     loadText: (index) => askLoadText(r, ask, index),
     markdown: pageMarkdown,
     highlight: (el) => hdMarkdown.highlight(el),
-    onChange: () => paintProgress(handle.progress()),
+    onChange: (collected) => { paintProgress(handle.progress()); syncFinishSubmit(collected); },
   });
+  if (finishGate) syncFinishSubmit(handle.collect());
   panel.__askForm = handle;
   panel.__dispose = () => { handle.dispose(); panel.__askForm = null; };
   body.appendChild(handle.el);
@@ -6613,12 +6629,6 @@ function askFormHost(r, panel, ask) {
   const foot = document.createElement('div');
   foot.className = 'qpanel-foot';
   foot.appendChild(answered);
-  const submit = document.createElement('button');
-  submit.type = 'button';
-  submit.className = 'btn btn-primary';
-  submit.dataset.qpanelSubmit = '';
-  submit.appendChild(playIcon());
-  submit.appendChild(document.createTextNode('Submit'));
   foot.appendChild(submit);
   body.appendChild(foot);
   panel.appendChild(body);

@@ -14,7 +14,7 @@ import { parseCommand, MENTION_TOKEN } from './parser.mjs';
 import { DIRECTIONS_CLOSED, DIRECTION_MAX_CHARS } from '../directions.mjs';
 import { BOOKEND_EXECUTION_IDS } from '../../shared/graph/constants.mjs';
 import { createAllowlistGuard, parseIdList } from './allowlist.mjs';
-import { runRef, fmtRunCost, fmtMs } from './renderers.mjs';
+import { runRef, fmtRunCost, fmtMs, questionLines } from './renderers.mjs';
 import { promptFields, parseAnswerLine } from '../../shared/forms/project.mjs';
 import { giveUpOption, describePauseReason, pauseConsequences } from '../failure-policy.mjs';
 import { chatActor } from '../identity.mjs';
@@ -277,11 +277,19 @@ export function createCommandRouter({ actions, chatContext, logger = () => {}, o
       const pq = actions.pendingQuestion(r.runId);
       if (pq) {
         const ref = runRef(r.runId);
-        lines.push(pq.kind === 'form'
-          ? `   ❓ waiting on the \`${pq.form}\` form — \`/answer ${ref} <field>=<value>\``
-          : pq.kind === 'workflow'
-            ? `   ❓ waiting on you to accept the proposed workflow — \`/approve ${ref}\` · \`/answer ${ref} <what to change>\` · \`/cancel ${ref}\``
-            : `   ❓ waiting on you — \`/approve ${ref}\` or \`/answer ${ref} <n>\``);
+        // The same prompt the notification carried (fields, options, the exact reply, what else can be
+        // done). A bare "<field>=<value>" left a person who missed the notification guessing what was asked.
+        let prompt = null;
+        try { prompt = questionLines({ runId: r.runId, title: r.title }, pq); } catch { prompt = null; }
+        if (prompt) {
+          lines.push(pq.kind === 'form' ? `   ❓ waiting on the \`${pq.form}\` form` : '   ❓ waiting on you', ...prompt);
+        } else {
+          lines.push(pq.kind === 'form'
+            ? `   ❓ waiting on the \`${pq.form}\` form — \`/answer ${ref} <field>=<value>\``
+            : pq.kind === 'workflow'
+              ? `   ❓ waiting on you to accept the proposed workflow — \`/approve ${ref}\` · \`/answer ${ref} <what to change>\` · \`/cancel ${ref}\``
+              : `   ❓ waiting on you — \`/approve ${ref}\` or \`/answer ${ref} <n>\``);
+        }
       }
       return reply(lines.join('\n'));
     },

@@ -59,7 +59,8 @@ test('renderQuestion form asks: projection + reply command, capped safely, unren
       assert.ok(body.length < CHAT_PROJECTION_MAX + 600, `chat message is ${body.length} chars`);
       assert.match(body, /Reply: \/answer \*2951 /, 'the clip never eats the reply command');
       assert.match(body, /1\. Verdict \{verdict\}/, 'the clip never eats the prompts');
-      assert.equal((body.match(/^ {3}…$/gm) || []).length, 1, 'exactly one … marker (X9)');
+      // The cut is one `…`: inline after the shown start of a long block, or a lone line when the block is dropped.
+      assert.equal((body.match(/…/g) || []).length, 1, 'exactly one … marker (X9)');
     } },
     { name: 'renderQuestion: a form envelope projectForm cannot render still notifies, by title', run: () => {
       // A review-list whose schema lost `items` makes promptFields throw (schema.items.properties).
@@ -249,4 +250,33 @@ test('/answer: the clarify and gate paths are unchanged; /help and /status name 
   assert.match(text(await clarify.send('/help')), /field=value/);
   const form = fixture(formQuestion());
   assert.match(text(await form.send('/status *2951')), /waiting on the `review-mockups` form/);
+});
+
+test('/status and question notifications say what the run is waiting on and what else can be done', async () => {
+  await checkRows([
+    { name: '/status of a pending form shows its prompts and the real reply, not a bare <field>=<value>', run: async () => {
+      const body = text(await fixture(formQuestion()).send('/status *2951'));
+      assert.match(body, /1\. Verdict \{verdict\}/, 'the prompts, as in the notification');
+      assert.match(body, /Reply: \/answer \*2951 verdict=<value> \| tags=<a,b>/);
+      assert.equal(/<field>=<value>/.test(body), false);
+    } },
+    { name: '/status of a pending gate shows the approval status and both reply commands', run: async () => {
+      const body = text(await fixture({ id: 'gate-9', kind: 'gate' }).send('/status *2951'));
+      assert.match(body, /waiting on you/);
+      assert.match(body, /waiting for approval/);
+      assert.match(body, /`\/approve \*2951`.*`\/retry \*2951`/);
+    } },
+    { name: 'every question kind ends with a tip naming the run ref and the non-blocking /direct', run: () => {
+      for (const q of [formQuestion(), { id: 'g', kind: 'gate' }, { id: 'r', kind: 'recovery' }, { id: 'w', kind: 'workflow' },
+        { id: 'c', kind: 'clarify', questions: [{ id: 'q1', question: 'Which db?', options: ['postgres'] }] }]) {
+        const body = text(renderQuestion(META, q));
+        assert.match(body, /Tip: `\*2951` names this run · `\/direct \*2951 <text>` sends guidance without answering/, q.kind);
+      }
+    } },
+    { name: 'a web-only form still offers no chat /answer grammar, tip included', run: () => {
+      const body = text(renderQuestion(META, formQuestion({ surface: 'web' })));
+      assert.equal(/\/answer/.test(body), false);
+      assert.match(body, /Answer this form in the worca web UI\./);
+    } },
+  ]);
 });
