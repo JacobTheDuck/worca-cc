@@ -108,7 +108,9 @@ test('a form question is notified, /status names it, and /answer keeps the card 
     assert.match(notified, /Reply: \/answer \*form verdict=<value>/);
 
     await inject('/status *form');
-    assert.match(lastReplyText(), /waiting on the `review-mockups` form — `\/answer \*form <field>=<value>`/);
+    // /status repeats the notification's prompt (fields + the real reply), not a bare <field>=<value>.
+    assert.match(lastReplyText(), /waiting on the `review-mockups` form/);
+    assert.match(lastReplyText(), /Reply: \/answer \*form verdict=<value>/);
 
     await inject('/answer *form verdict=changes');
     assert.match(lastReplyText(), /`\*form` — that answer was rejected:/);

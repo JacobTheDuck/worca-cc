@@ -144,9 +144,28 @@ export function renderError(meta, payload = {}) {
  *     an option number, or free text for questions without options)
  */
 export function renderQuestion(meta, payload = {}) {
+  return mdMsg([...head('❓', meta), ...questionLines(meta, payload)].join('\n'), 'warning');
+}
+
+/**
+ * The body of a pending question — what it is, what the options are, the exact reply
+ * command, and what else the person can do — WITHOUT the run header. `/status` reuses
+ * it so a person who missed the notification (or joined the channel late) sees the same
+ * prompt, not a bare "waiting on you".
+ */
+export function questionLines(meta, payload = {}) {
   const ref = runRef(meta.runId);
+  return [...questionBody(ref, payload), ...questionTip(ref)];
+}
+
+/** What a person can do besides answer: the run ref is opaque, and /direct is the one non-blocking way to talk to a run. */
+function questionTip(ref) {
+  return [`   Tip: \`${ref}\` names this run · \`/direct ${ref} <text>\` sends guidance without answering · \`/help\` lists all commands`];
+}
+
+function questionBody(ref, payload) {
   const kind = payload.kind || 'questions';
-  const parts = head('❓', meta);
+  const parts = [];
 
   if (kind === 'gate' || kind === 'recovery') {
     parts.push(`   **Status:** waiting for ${kind === 'gate' ? 'approval' : 'a recovery decision'}${payload.agent ? ` (${payload.agent})` : ''}`);
@@ -167,7 +186,7 @@ export function renderQuestion(meta, payload = {}) {
     parts.push(kind === 'gate'
       ? `   Reply: \`/approve ${ref}\` — no more cycles, continue · \`/retry ${ref}\` — run another cycle`
       : `   Reply: \`/approve ${ref}\` to retry · \`/abort ${ref}\` to ${giveUp}`);
-    return mdMsg(parts.join('\n'), 'warning');
+    return parts;
   }
 
   if (kind === 'workflow') {
@@ -178,7 +197,7 @@ export function renderQuestion(meta, payload = {}) {
     const n = wf.nodes && typeof wf.nodes === 'object' ? Object.keys(wf.nodes).length : 0;
     parts.push(`   **Status:** waiting for you to accept the proposed workflow${name ? ` **${name}**` : ''}${n ? ` (${n} agent${n === 1 ? '' : 's'})` : ''}`);
     parts.push(`   Reply: \`/approve ${ref}\` to accept · \`/answer ${ref} <what to change>\` to revise · \`/cancel ${ref}\` to cancel the run`);
-    return mdMsg(parts.join('\n'), 'warning');
+    return parts;
   }
 
   if (kind === 'form') {
@@ -199,7 +218,7 @@ export function renderQuestion(meta, payload = {}) {
     }
     for (const line of projection.split('\n')) parts.push(line ? `   ${line}` : '');
     if (webOnly) parts.push('   Answer this form in the worca web UI.');
-    return mdMsg(parts.join('\n'), 'warning');
+    return parts;
   }
 
   parts.push(`   **Status:** has questions${payload.agent ? ` from ${payload.agent}` : ''}`);
@@ -212,7 +231,7 @@ export function renderQuestion(meta, payload = {}) {
   });
   const example = questions.map((q) => ((Array.isArray(q.options) && q.options.length) ? '1' : '<your answer>')).join(' | ') || '1';
   parts.push(`   Reply: /answer ${ref} ${example}${questions.length > 1 ? '  (one answer per question, in order, separated by |)' : ''}`);
-  return mdMsg(parts.join('\n'), 'warning');
+  return parts;
 }
 
 /** Canned message for the "Test" button / `worca plugin channel` smoke. */

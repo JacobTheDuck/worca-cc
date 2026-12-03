@@ -2,15 +2,10 @@
 // No nested scheduler: parent wires to boundary ports are re-stitched onto
 // the included template's include.inputs / include.outputs.
 //
-// Included template shape (extra field, stripped on expand):
-//   include: {
-//     inputs:  [{ id: 'card', node: 'n_gate', port: 'card' },
-//               { id: 'seed', node: 'n_router', port: 'card' }],  // optional awaitAll cold-start
-//     outputs: [{ id: 'accept', node: 'n_outor', port: 'out' },
-//               { id: 'cancel', node: 'n_divert', port: 'cancel' },
-//               { id: 'patched', node: 'n_apply', port: 'card' }], // ask/edit exits; parent rejoins validate
-//   }
-// Ask/edit must NOT loop inside the include (V11). Parent wires patched → valor/validate.
+// Included template shape (extra field, stripped on expand). One contract per child:
+//   Fragment: context (json in) → result (json out)
+//   Collab:   card (+ optional seed) → accept | cancel | patched
+// Ask/edit must NOT loop inside a collab include (V11). Parent wires patched → valor/validate.
 //
 // Parent node config.bind: { [includeSlot]: agentOrScriptKey | string }
 // Child nodes with config.includeSlot get their `key` replaced; script params
@@ -113,9 +108,13 @@ export async function expandWorkflowIncludes(graph, { loadWorkflow, stack = [] }
     const includeMeta = child.include || childGraph.include || {};
     const inputs = boundaryMap(includeMeta, 'inputs');
     const outputs = boundaryMap(includeMeta, 'outputs');
-    if (!inputs.has('card')) throw err(`include "${key}" must declare include.inputs card`, 'INCLUDE_BOUNDARY');
-    if (!outputs.has('accept') || !outputs.has('cancel') || !outputs.has('patched')) {
-      throw err(`include "${key}" must declare include.outputs accept, cancel, and patched`, 'INCLUDE_BOUNDARY');
+    const fragment = inputs.has('context') && outputs.has('result');
+    const collab = inputs.has('card') && outputs.has('accept') && outputs.has('cancel') && outputs.has('patched');
+    if (!fragment && !collab) {
+      throw err(
+        `include "${key}" must declare Fragment ports context→result or collab ports card→accept|cancel|patched`,
+        'INCLUDE_BOUNDARY',
+      );
     }
 
     const bind = host.config?.bind && typeof host.config.bind === 'object' ? host.config.bind : {};
@@ -179,10 +178,12 @@ export async function expandWorkflowIncludes(graph, { loadWorkflow, stack = [] }
 /** Synthetic ports for a workflow include card (pre-expand). */
 export const WORKFLOW_PORTS = Object.freeze({
   inputs: Object.freeze([
-    Object.freeze({ id: 'card', type: 'json', required: true }),
+    Object.freeze({ id: 'context', type: 'json', required: false }),
+    Object.freeze({ id: 'card', type: 'json', required: false }),
     Object.freeze({ id: 'seed', type: 'json', required: false }),
   ]),
   outputs: Object.freeze([
+    Object.freeze({ id: 'result', type: 'json', when: 'always' }),
     Object.freeze({ id: 'accept', type: 'json', when: 'always' }),
     Object.freeze({ id: 'cancel', type: 'json', when: 'always' }),
     Object.freeze({ id: 'patched', type: 'json', when: 'always' }),

@@ -123,10 +123,13 @@ export const BOOKEND_EXECUTION_IDS = Object.freeze(['x:preflight:1', 'x:done:1',
 export const SYNC_EXECUTION_ID = 'x:sync:1';
 
 /** Structural ceilings the validator enforces (override per call with
- *  `validateGraph(tpl, portsFn, { limits })`). */
+ *  `validateGraph(tpl, portsFn, { limits })`).
+ *  A run validates the flattened include (orchestration plus every fragment),
+ *  which is larger than one canvas. The pre-pass still refuses a huge body
+ *  before the O(n^2) walk. */
 export const LIMITS = Object.freeze({
-  maxNodes: 80,
-  maxWires: 200,
+  maxNodes: 400,
+  maxWires: 800,
   maxPortsPerSide: MAX_PORTS_PER_SIDE,
   minArity: 2,
   maxArity: MAX_PORTS_PER_SIDE,

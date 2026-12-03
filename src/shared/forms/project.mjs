@@ -103,6 +103,12 @@ function whenText(when, fields) {
   return Object.entries(when).map(([k, v]) => `${k}=${(Array.isArray(v) ? v : [v]).map((x) => String(shownAs(field(k), x))).join('/')}`).join(', ');
 }
 
+/** A default as the prompt shows it. An editor field is pre-filled with a whole document (a pitch, a plan): printing
+ *  it buried the real prompts and, under a chat cap, pushed the text the person must READ out of the message. */
+const DEFAULT_CHARS = 60;
+const shortDefault = (json) => (json.length <= DEFAULT_CHARS + 2 ? json
+  : `${json.slice(0, DEFAULT_CHARS)}… (pre-filled, ${json.length} characters)`);
+
 /** `fields` = all of promptFields(); `gated` = false when the field's `when` is known to hold. */
 function describe(f, fields, { gated = true } = {}) {
   const bits = [];
@@ -114,7 +120,7 @@ function describe(f, fields, { gated = true } = {}) {
     const range = s.minimum !== undefined && s.maximum !== undefined ? ` ${s.minimum}–${s.maximum}` : s.minimum !== undefined ? ` ≥ ${s.minimum}` : '';
     bits.push(`${f.type === 'boolean' ? 'yes/no' : f.type}${range}${s.format ? ` (${s.format})` : ''}${s.pattern ? ` /${s.pattern}/` : ''}`);
   }
-  if (f.default !== undefined) bits.push(`default ${JSON.stringify(Array.isArray(f.default) ? f.default.map((v) => shownAs(f, v)) : shownAs(f, f.default))}`);
+  if (f.default !== undefined) bits.push(`default ${shortDefault(JSON.stringify(Array.isArray(f.default) ? f.default.map((v) => shownAs(f, v)) : shownAs(f, f.default)))}`);
   if (!f.required) bits.push('optional');
   if (f.when && gated) bits.push(`only when ${whenText(f.when, fields)}`);
   return bits.join(' · ');
@@ -122,8 +128,9 @@ function describe(f, fields, { gated = true } = {}) {
 
 /** `ask` = the P2 envelope ({ title, agent, data, layout, answerSchema, files }). → string
  *  `ref`: a non-empty string appends ONE reply line naming the first fields. `maxChars`:
- *  0 / omitted = no cap; otherwise DISPLAY text is dropped from the end until it fits and
- *  the cut is marked by a lone `…` line — the title, the prompts and the reply line never are. */
+ *  0 / omitted = no cap; otherwise DISPLAY text is cut from the end until it fits: a block that
+ *  still leaves room is shown up to a `…`, any other is dropped behind a lone `…` line — the title,
+ *  the prompts and the reply line never are. */
 export function projectForm(ask, { ref, maxChars = 0 } = {}) {
   const { fields, blocks } = formBlocks(ask);
   if (typeof ref === 'string' && ref !== '') {
@@ -136,12 +143,24 @@ export function projectForm(ask, { ref, maxChars = 0 } = {}) {
   while (render(kept).length > maxChars) {
     const last = kept.findLastIndex((b) => !b.keep);
     if (last < 0) break;
+    // The text the person is asked about (the agent's response, a plan) is what they must read: when most of
+    // the budget is free, SHOW its start rather than drop all of it behind a bare `…`.
+    const room = maxChars - render(kept.filter((_, i) => i !== last)).length - 4;
+    const text = kept[last].lines.join('\n').trim();
+    if (room >= MIN_SHOWN_CHARS && text.length > room) {
+      const cut = text.slice(0, room);
+      const at = cut.search(/\s\S*$/);
+      kept[last] = { keep: true, lines: [`${(at > room / 2 ? cut.slice(0, at) : cut).trimEnd()}…`, ''] };
+      continue;
+    }
     if (marker >= 0) kept.splice(marker, 1);
     kept[last] = { keep: true, lines: ['…'] };
     marker = last;
   }
   return render(kept);
 }
+/** Below this much free room a long display block is dropped rather than shown cut off. */
+const MIN_SHOWN_CHARS = 300;
 
 /** The projection as an interactive surface unfolds it (spec §8): `reveal(values, field)` → the
  *  lines of the items visible under `values` that no earlier call returned, up to and including
