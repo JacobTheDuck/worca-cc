@@ -1198,15 +1198,22 @@ export class RunHarness extends EventEmitter {
   }
 
   /** @returns {object} a deep-ish snapshot of current state. */
-  getState() {
-    return JSON.parse(JSON.stringify(this.state));
+  getState({ includeResumePoint = true } = {}) {
+    if (includeResumePoint) return JSON.parse(JSON.stringify(this.state));
+    const { resumePoint: _rp, ...rest } = this.state;
+    return JSON.parse(JSON.stringify(rest));
+  }
+
+  /** Emit a `state` event without deep-cloning the multi-MB persisted resumePoint. */
+  _emitState() {
+    this._emit('state', this.getState({ includeResumePoint: false }));
   }
 
   /** Save to plans/ (server): the saved checkout path rides state.shaping so the run card can show it. */
   recordPlanSaved(rel) {
     if (!this.state.shaping || typeof rel !== 'string') return false;
     this.state.shaping.savedTo = rel;
-    this._emit('state', this.getState());
+    this._emitState();
     return true;
   }
 
@@ -1526,7 +1533,7 @@ export class RunHarness extends EventEmitter {
       // a missing agent key must never reach dispatch as an empty-prompt node.
       this._preflightAgentKeys(topology.agentKeys);
       this.state.stepper = topology.manifest;
-      this._emit('state', this.getState());
+      this._emitState();
 
       // 1) Load agent prompts + preflight tool detection (parallel; both safe).
       //    The preflight bookend stays open (its clock running) through ALL of the
@@ -1821,7 +1828,7 @@ export class RunHarness extends EventEmitter {
       //    at run start). Persist now that this.pipeline exists, and re-emit the
       //    full state (with pipelineDir) for any client that connected mid-preflight.
       await this._persist();
-      this._emit('state', this.getState());
+      this._emitState();
       await appendAudit(this.pipeline.dir, `Workflow: **${topology.workflow.name}** (${topology.workflow.id}).`);
       const dispatched = await this._engineRun({ resume: null });
       this._checkAbort();
@@ -2088,7 +2095,7 @@ export class RunHarness extends EventEmitter {
       this._startHeartbeat();
       await this._auditAction('resume', String(rehydrated.audit || '').replace(/\.\s*$/, ''));
       if (this.opts.resumeCause === 'network') this._log('orchestrator', 'info', 'network back — resumed');
-      this._emit('state', this.getState());
+      this._emitState();
       this._rehydrated = true;
       // The pause that parked this run is over; it must not colour a later failure
       // or stop (§4.4 decision 2).
@@ -2905,7 +2912,7 @@ export class RunHarness extends EventEmitter {
     // P5: a Folder member's copy warnings land AFTER the minimal manifest, which replaces run.json (P1's order).
     for (const w of folderWarns) await this._recordRunWarning(w);
     await this._persist();
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   // ── Folder runs (P1, CONTRACT §2), keyed by member (S23). Single project: the member record is state.branch. ──
@@ -2971,7 +2978,7 @@ export class RunHarness extends EventEmitter {
     await writeRunManifest(this.runRoot, { pipelineId: this.pipeline.id, runRootMode: 'detached', isWorkspace: false, workMode: 'none', members: [] });
     await appendAudit(this.pipeline.dir, `Working folder: \`${work}\` (no project).`).catch(() => {});
     await this._persist();
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** The folder arm of _setupRunRoot: copy each folder member into <runRoot>/repos/<key>. */
@@ -3006,7 +3013,7 @@ export class RunHarness extends EventEmitter {
     });
     for (const w of warns) await this._recordRunWarning(w);
     await this._persist();
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** Copy one folder member (or keep a replayed copy). A throw is a setup failure (pauses like createWorktree). */
@@ -4305,7 +4312,7 @@ export class RunHarness extends EventEmitter {
     this._log('skills', 'warn', line);
     // The durable timeline too: the assembly's audit line said what the run would load.
     if (this.pipeline?.dir) appendAudit(this.pipeline.dir, "Set skills dropped: this machine's Claude Code refuses --plugin-dir; later agents run without them.").catch(() => {});
-    this._emit('state', this.getState());   // the run page's card turns blocked now, not at the next state frame
+    this._emitState();   // the run page's card turns blocked now, not at the next state frame
     // run.json writes during dispatch share the §10 chain (an unlocked read-modify-write).
     this._mcpChain(async () => {
       if (!this.runRoot) return;
@@ -6362,7 +6369,7 @@ export class RunHarness extends EventEmitter {
       : null;
     // Never null the point here (a crash before the next completion would leave the row unresumable).
     if (this.state.resumePoint) this.state.resumePoint = { ...this.state.resumePoint, network: this._net ? { ...this._net } : undefined };
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -6484,7 +6491,7 @@ export class RunHarness extends EventEmitter {
     if (frozen.length) {
       for (const key of frozen) this._clockPause(key);
       this.state.totalActiveMs = sumStepActive(this.state.steps);
-      this._emit('state', this.getState()); // UI freezes the live timer
+      this._emitState(); // UI freezes the live timer
       this._persist().catch(() => {});
     }
 
@@ -6573,7 +6580,7 @@ export class RunHarness extends EventEmitter {
         : frozen.filter((key) => this.state.steps.find((s) => s.key === key)?.status === 'start');
       if (stillRunning.length) {
         for (const key of stillRunning) this._clockResume(key);
-        this._emit('state', this.getState());
+        this._emitState();
         this._persist().catch(() => {});
       }
     }
@@ -6646,7 +6653,7 @@ export class RunHarness extends EventEmitter {
     const snap = this._nightSnapshot();
     if (snap.openedAt === (this.state.night?.openedAt ?? null)) return;
     this.state.night = snap;
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** Night mode broke on `q`: log it, and in a night-owned --yes run give today's auto answer
@@ -6841,7 +6848,7 @@ export class RunHarness extends EventEmitter {
     }
     this._log('night', rec.flagged ? 'warn' : 'info', `Away mode ${record.guardrail ? `limit ${record.guardrail}` : `answered ${q.kind} ${q.id} → ${String(record.choice).slice(0, 120)}`}${rec.flagged ? ' (please check)' : ''}`);
     this.state.night = this._nightSnapshot();
-    this._emit('state', this.getState());
+    this._emitState();
     if (this.policyRun) this._persistPolicyState({ unattended: true, night: { decisions: this._night.count, flagged: this._night.flagged, answers: this._night.answers, checks: this._night.checks } });
     return rec;
   }
@@ -6900,7 +6907,7 @@ export class RunHarness extends EventEmitter {
     const label = RUN_SWITCH_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
     if (this.pipeline?.dir) appendAudit(this.pipeline.dir, `- Away mode on this run set to **${label}**${byActor(by)}.`, { actor: by }).catch(() => {});
     this.state.night = this._nightSnapshot();
-    this._emit('state', this.getState());
+    this._emitState();
     this._nightArm();
     return true;
   }
@@ -7690,7 +7697,7 @@ export class RunHarness extends EventEmitter {
     // state.phase/state.cycle SCALARS stay — they are harness-local (state
     // initialises phase:'idle', _recordCost falls back to them, and
     // test/run-harness-hooks pins the contract).
-    this._emit('state', this.getState());
+    this._emitState();
     // Persist on phase boundaries so history/audit stay fresh.
     this._persist().catch(() => {});
   }
@@ -7768,7 +7775,7 @@ export class RunHarness extends EventEmitter {
       this.state.totalActiveMs = sumStepActive(this.state.steps);
     }
     this.state.updatedAt = new Date().toISOString();
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** Public, non-blocking: append a user direction to the pipeline dir, index
@@ -8561,7 +8568,7 @@ export class RunHarness extends EventEmitter {
     // OpenRouter `:free` calls (continuations too): what the step spent of the day's allowance.
     if (calls.free) step.bridgeFreeCalls = (step.bridgeFreeCalls || 0) + calls.free;
     this.state.updatedAt = new Date().toISOString();
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -8608,7 +8615,7 @@ export class RunHarness extends EventEmitter {
       catch (err) { this._log('orchestrator', 'warn', `cost ledger write failed: ${err?.message || err}`); }
     }
     this.state.updatedAt = new Date().toISOString();
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -8689,7 +8696,7 @@ export class RunHarness extends EventEmitter {
       delete sub.tokens;
       this._upsertSubAgent(sub);
     }
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -8699,7 +8706,7 @@ export class RunHarness extends EventEmitter {
     if (!step) return;
     if (queued) step.queued = true;
     else delete step.queued;
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** The harness side of a session's SessionHost (session groups, Task 39's port; session-host.mjs). */
@@ -8814,7 +8821,7 @@ export class RunHarness extends EventEmitter {
     b.stopped = (b.stopped || 0) + 1;
     if (Number.isFinite(floorUsd) && floorUsd >= 0) b.floorUsd = (b.floorUsd || 0) + floorUsd;
     this.state.updatedAt = new Date().toISOString();
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -9390,7 +9397,7 @@ export class RunHarness extends EventEmitter {
       nodeId: name, executionId, kind: 'cycle', ordinal: 1, status,
       agentKey: null, trigger: { wireIds: [], freshPorts: [] },
     });
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 
@@ -9604,7 +9611,7 @@ export class RunHarness extends EventEmitter {
   _setupStage(label) {
     if (this.state.setupStage === label) return;
     this.state.setupStage = label;
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** Close the preflight bookend once the setup is over (run(), and resume() after a

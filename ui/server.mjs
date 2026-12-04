@@ -1155,7 +1155,7 @@ function send(ws, obj) {
 function sendStateSnapshot(ws, entry) {
   const orch = entry && entry.orch;
   if (orch && orch.state && typeof orch.getState === 'function') {
-    send(ws, { runId: entry.id, type: 'state', ...orch.getState() });
+    send(ws, { runId: entry.id, type: 'state', ...orch.getState({ includeResumePoint: false }) });
   }
 }
 
@@ -1181,7 +1181,7 @@ const askBus = new EventEmitter(); askBus.setMaxListeners(0);
 /** Broadcast an already-tagged event object to every open socket. */
 function broadcast(obj) {
   if (obj && typeof obj.type === 'string' && obj.type.startsWith('ask-') && typeof obj.threadId === 'string') { try { askBus.emit(obj.threadId, obj); } catch { /* listener bug never breaks broadcast */ } }
-  const text = JSON.stringify(obj);
+  const text = JSON.stringify(slimWsPayload(obj));
   const owner = askFrameOwner(obj);
   const askFrame = !!(obj && typeof obj.type === 'string' && obj.type.startsWith('ask-'));
   let composer;                                                        // computed lazily, only if an extension socket is open
@@ -1290,7 +1290,9 @@ function emitDiffCommentsChanged(runId) {
 // when a restarted server numbers from 1 again.
 function bufferEvent(entry, event) {
   entry.seq = (entry.seq || 0) + 1;
-  const tagged = { ...event, runId: entry.id, seq: entry.seq };
+  const tagged = slimWsPayload({ ...event, runId: entry.id, seq: entry.seq });
+  // A `state` frame is a full snapshot (replay sends a fresh one anyway): keep only the latest, or long runs balloon the heap.
+  if (tagged.type === 'state') for (let i = entry.events.length - 1; i >= 0; i--) if (entry.events[i]?.type === 'state') entry.events.splice(i, 1);
   entry.events.push(tagged);
   if (entry.events.length > MAX_BUFFER) entry.events.splice(0, entry.events.length - MAX_BUFFER);
   return tagged;

@@ -114,7 +114,8 @@ test('askProgress: the projection is capped at PROMPT_PROJECTION_MAX from the EN
   const out = askProgress(big);
   assert.ok(out.projection.length <= PROMPT_PROJECTION_MAX, `${out.projection.length} chars`);
   assert.match(out.projection, /keep me/, 'display text is dropped from the end, so the first block survives');
-  assert.equal((out.projection.match(/^…$/gm) || []).length, 1, 'exactly one … marker (X9)');
+  // The cut is one `…`: inline after the shown start of a long block, or a lone line when the block is dropped.
+  assert.equal((out.projection.match(/…/g) || []).length, 1, 'exactly one … marker (X9)');
   // A review-list whose persisted schema lost `items` makes promptFields throw
   // (schema.items.properties) — the row is still reported, by its title.
   const junk = askProgress(persistedAsk({

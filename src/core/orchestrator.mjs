@@ -679,7 +679,7 @@ export class GraphOrchestrator extends RunHarness {
     // between are bookkeeping over the graph resolveGraph just resolved.)
     this._auto.pending = null;
     this.state.resumePoint = null;                  // decided: the engine's onSnapshot owns the point from here
-    this._emit('state', this.getState());
+    this._emitState();
     await this._persist();
     if (fallback) {
       await appendAudit(this.pipeline.dir, `Auto workflow: the classifier was unreachable (${fallback}) — running the default workflow **${name}** (${via === 'reused' ? `saved workflow ${workflowId}` : `saved as ${workflowId}`}).`).catch(() => {});
@@ -1000,7 +1000,7 @@ export class GraphOrchestrator extends RunHarness {
       },
       // P3 contract: onGate is the state.gate NOTIFIER ({wireId, fromNode, toNode,
       // askId} | null); onAsk is the ONE ask channel (gates today).
-      onGate: (g) => { this.state.gate = g ? { ...g } : null; this._emit('state', this.getState()); },
+      onGate: (g) => { this.state.gate = g ? { ...g } : null; this._emitState(); },
       onAsk: (q) => this._schedulerAsk(q),
       // The scheduler's log is ONE-ARG (`log(QUIESCENCE_WARNING)`, scheduler.mjs:936).
       log: (line, attrs = null) => this._log('orchestrator', 'warn', String(line), attrs),
@@ -1634,7 +1634,7 @@ export class GraphOrchestrator extends RunHarness {
     // A person's approve answered just before a pause is not replayed: the resume re-asks the same round. Drop the stale
     // `approved`, or the run card would show "while shaping" over an open plan ask.
     if (s.approved && s.approved.round === row.round) s.approved = null;
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   _shapingDecision(q, payload) {
@@ -1647,7 +1647,7 @@ export class GraphOrchestrator extends RunHarness {
       if (d === 'revise') row.feedback = String(payload.feedback || '').slice(0, SHAPING_FEEDBACK_PREVIEW);
     }
     if (d === 'approve') s.approved = { round: q.plan?.round ?? null, file: q.plan?.file ?? null };
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** L2: the Planner may write an outline only on its first execution in a shaped, single-project, unsliced run. */
@@ -1825,7 +1825,7 @@ export class GraphOrchestrator extends RunHarness {
       this.runShape = { ...this.runShape, slice: { feature: feature.id, index: 1, total: feature.total, outline: applied.outline } };
       if (this.state.shaping) this.state.shaping.feature = { id: feature.id, index: 1, total: feature.total };
       this._sliceScopeCache = null;
-      this._emit('state', this.getState());
+      this._emitState();
       this._emit('shape-feature', { id: feature.id });
       // F47: hosts still pointed at the re-planned feature now follow replaced_by to this one: repaint them too.
       if (this.runShape?.replaces) this._emit('shape-feature', { id: this.runShape.replaces });
@@ -1943,7 +1943,7 @@ export class GraphOrchestrator extends RunHarness {
   /** L5: a feature created before a crash, for an outline that was then offered again and not approved. */
   _retireOrphanFeature() {
     try {
-      if (retireFeaturesOf(this.pipeline.id, { by: this._runStarter() }) > 0) this._emit('state', this.getState());
+      if (retireFeaturesOf(this.pipeline.id, { by: this._runStarter() }) > 0) this._emitState();
     } catch (err) { this._log('orchestrator', 'warn', `slices: cannot retire an earlier feature: ${err?.message || err}`); }
   }
 
@@ -1991,7 +1991,7 @@ export class GraphOrchestrator extends RunHarness {
     const row = { round, count: outline.slices.length, passed: check.passed, total: check.total, decision: null };
     const i = o.rounds.findIndex((r) => r.round === round);
     if (i >= 0) o.rounds[i] = row; else o.rounds.push(row);
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   _shapingOutlineDecision(round, payload) {
@@ -2005,7 +2005,7 @@ export class GraphOrchestrator extends RunHarness {
       if (d === 'revise') row.feedback = String(payload.feedback || '').slice(0, SHAPING_FEEDBACK_PREVIEW);
     }
     if (d === 'approve' || d === 'flat') o.decided = d;
-    this._emit('state', this.getState());
+    this._emitState();
   }
 
   /** Spec D7: the approved plan's checklist items for a shaped run's reviewer. Cached per plan file; a resume
@@ -2620,7 +2620,7 @@ export class GraphOrchestrator extends RunHarness {
       // Its stream has ended: drop the normalizer its legacy envelopes went through.
       this._legacyNormalizers.delete(key);
     }
-    this._emit('state', this.getState());
+    this._emitState();
     this._persist().catch(() => {});
   }
 

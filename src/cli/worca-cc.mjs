@@ -14,6 +14,7 @@ import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fstatSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { constants as osConstants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join, basename } from 'node:path';
 import process from 'node:process';
@@ -1051,7 +1052,7 @@ async function uiStart(a) {
         .then((r) => { if (r) openBrowser(url); })
         .catch(() => {});
     }
-    child.on('exit', (code, signal) => done(code ?? (signal === 'SIGTERM' ? 143 : signal === 'SIGINT' ? 130 : 0)));
+    child.on('exit', (code, signal) => done(code ?? (signal ? 128 + (osConstants.signals[signal] || 1) : 1)));
     child.on('error', (err) => { process.stderr.write(`Failed to launch UI: ${err.message}\n`); done(1); });
   });
   try {

@@ -126,7 +126,8 @@ test('the form projection is redacted and capped like every other free-text fiel
   assert.match(out.clarify.form.projection, /token \[redacted\] here/);
   assert.equal(out.clarify.form.projection.includes('sk-secret'), false);
   assert.ok(out.clarify.form.projection.length <= PROMPT_PROJECTION_MAX, `${out.clarify.form.projection.length} chars`);
-  assert.equal((out.clarify.form.projection.match(/^…$/gm) || []).length, 1, 'exactly one … marker (X9)');
+  // The cut is one `…`: inline after the shown start of a long block, or a lone line when the block is dropped.
+  assert.equal((out.clarify.form.projection.match(/…/g) || []).length, 1, 'exactly one … marker (X9)');
   assert.equal(out.clarify.form.values, 'Verdict: [redacted]', 'the values line is redacted too');
 });
 

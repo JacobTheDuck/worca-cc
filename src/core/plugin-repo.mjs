@@ -429,8 +429,10 @@ export async function fetchCandidate(name, { exec = defaultExec, fullDiff = fals
       const i = l.indexOf('\t');
       return { sha: l.slice(0, i), subject: l.slice(i + 1) };
     });
-    diffstat = (await gitDir(cache, ['diff', '--stat', pinnedSha, candidateSha, ...scope], exec)).trim();
-    if (fullDiff) diffFull = (await gitDir(cache, ['diff', pinnedSha, candidateSha, ...scope], exec)).trim();
+    // The git-free preview C-quotes names as git does by default: a caller's core.quotePath=false must not split the two.
+    const quoted = ['-c', 'core.quotePath=true'];
+    diffstat = (await gitDir(cache, [...quoted, 'diff', '--stat', pinnedSha, candidateSha, ...scope], exec)).trim();
+    if (fullDiff) diffFull = (await gitDir(cache, [...quoted, 'diff', pinnedSha, candidateSha, ...scope], exec)).trim();
     ({ manifestDelta, version: candidateVersion } = await computeManifestDelta(name, cache, entry, pinnedSha, candidateSha, exec));
   }
   return finishPreview({ entry, pinnedSha, candidateSha, candidateVersion, commits, diffstat, diffFull, manifestDelta });
