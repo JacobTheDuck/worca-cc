@@ -31,7 +31,7 @@ test('normalizeSessions: only sessions with an agent member, unknown keys kept, 
 });
 
 test('pickTemplateExtras: canvas all-or-nothing, codeGraph only false, sessions per normalizeSessions', () => {
-  assert.deepEqual([...TEMPLATE_EXTRAS], ['canvas', 'codeGraph', 'sessions']);
+  assert.deepEqual([...TEMPLATE_EXTRAS], ['canvas', 'codeGraph', 'sessions', 'include']);
   const nodes = [A('n_a', 's_aaaaaaaa'), A('n_b', 's_aaaaaaaa')];
   assert.deepEqual(pickTemplateExtras({ nodes, canvas: { x: 1, y: 2, zoom: 1 }, codeGraph: false, sessions: { s_aaaaaaaa: { label: 'L' } } }),
     { canvas: { x: 1, y: 2, zoom: 1 }, codeGraph: false, sessions: { s_aaaaaaaa: { label: 'L' } } });

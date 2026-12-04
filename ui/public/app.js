@@ -99,6 +99,7 @@ import { createLogDrawer } from './log-drawer.mjs';
 import { mountRunsResize } from './runs-resize.mjs';
 import { decorFromState, applyDecor, isGraphManifest, ledgerRows } from './graph/run-decor.mjs';
 import { mountRunGraph } from './graph/run-hosts.mjs';
+import { graphNeedsLazyPaint, graphNodeCount } from '../../src/shared/graph/wire-stepper.mjs';
 import { trailColumns, nowRows, glanceCopy, nodeLabel, preflightOpen, dotState } from './run-glance.mjs';
 import { workModeOf, isGitRun, isFolderRun, isNoProjectRun, NO_PROJECT_KEY, projectKind, kindChip, RUN_KIND_CHIP, folderMembersOf } from './run-kind.mjs';
 import { changesCounts, filesWord, renderCountsNode, applyBarModel, paintApplyBar, runChangesUrl, openApplyDialog, discardChanges, CHANGE_SIGN, CHANGE_WORD } from './folder-changes.mjs';
@@ -32846,24 +32847,61 @@ function paintGraphFor(host, stepper, decor, legacySteps) {
   }
   if (!host || !decor) return;
   let slot = GRAPH_MOUNTS.get(host);
-  if (!slot) {
-    host.innerHTML = '';                      // drop any v1 columns this host held
-    slot = { m: null, ctx: decor };
-    slot.m = mountRunGraph(host, {
-      mode: decor.mode || 'monitor',
-      onRowClick: (executionId, nodeId) => openStepLog(host, slot.ctx, executionId, nodeId),
-      // Running: a card opens its log in the drawer. History links its cards itself (wireHdGraphLogLinks).
-      nodeClicks: !decor.record,
-      onGateClick: () => focusQuestionPanel(slot.ctx),
-      onResultClick: (path) => openRunArtifact(slot.ctx, path),
-      modelLabel: graphModelLabel,
-      // History without a saved log has nothing to open: its header stays inert like its cards (wireHdGraphLogLinks).
-      onSessionClick: decor.record && !decor.logs ? null : (sid) => openSessionLog(host, slot.ctx, sid),
-    });
-    GRAPH_MOUNTS.set(host, slot);
-  }
+  if (!(slot && slot.forced) && graphNeedsLazyPaint(stepper)) { paintLazyGraph(host, stepper, decor); return; }
+  if (!slot) slot = mountGraphSlot(host, decor, false);
   slot.ctx = decor;                            // callbacks always read the CURRENT bag
   slot.m.update(decor.runId, stepper, decor);
+}
+
+/** An include-flattened graph above WIRE_GRAPH_MAX_NODES blanks the UI when painted synchronously:
+ *  park it behind ONE "Load graph" button that mounts it on demand. A wire-slimmed graph has no
+ *  nodes to mount, so it only says how big it is. */
+function paintLazyGraph(host, stepper, decor) {
+  const mounted = GRAPH_MOUNTS.get(host);
+  if (mounted) { mounted.m.destroy(); GRAPH_MOUNTS.delete(host); }
+  let box = host.querySelector(':scope > .gv-lazy');
+  if (!box) {
+    host.classList.remove('gv-host');
+    box = document.createElement('div');
+    box.className = 'gv-lazy';
+    const msg = document.createElement('span');
+    msg.className = 'gv-lazy-msg';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn sm gv-lazy-load';
+    btn.textContent = 'Load graph';
+    btn.addEventListener('click', () => {
+      const { stepper: s, decor: d } = box.__lazy;
+      box.remove();
+      const slot = mountGraphSlot(host, d, true);
+      slot.m.update(d.runId, s, d);
+    });
+    box.append(msg, btn);
+    host.replaceChildren(box);
+  }
+  box.__lazy = { stepper, decor };
+  const deferred = !!(stepper.graph && stepper.graph.deferred);
+  box.querySelector('.gv-lazy-msg').textContent = `This graph has ${graphNodeCount(stepper)} nodes — too large to show automatically.`;
+  box.querySelector('.gv-lazy-load').hidden = deferred;
+}
+
+function mountGraphSlot(host, decor, forced) {
+  host.innerHTML = '';                        // drop any v1 columns this host held
+  const slot = { m: null, ctx: decor, forced };
+  slot.m = mountRunGraph(host, {
+    forceLargeGraph: forced,
+    mode: decor.mode || 'monitor',
+    onRowClick: (executionId, nodeId) => openStepLog(host, slot.ctx, executionId, nodeId),
+    // Running: a card opens its log in the drawer. History links its cards itself (wireHdGraphLogLinks).
+    nodeClicks: !decor.record,
+    onGateClick: () => focusQuestionPanel(slot.ctx),
+    onResultClick: (path) => openRunArtifact(slot.ctx, path),
+    modelLabel: graphModelLabel,
+    // History without a saved log has nothing to open: its header stays inert like its cards (wireHdGraphLogLinks).
+    onSessionClick: decor.record && !decor.logs ? null : (sid) => openSessionLog(host, slot.ctx, sid),
+  });
+  GRAPH_MOUNTS.set(host, slot);
+  return slot;
 }
 
 /** Tear down every graph mount under `root` (a detail screen about to be

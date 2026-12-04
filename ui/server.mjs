@@ -1291,14 +1291,8 @@ function emitDiffCommentsChanged(runId) {
 function bufferEvent(entry, event) {
   entry.seq = (entry.seq || 0) + 1;
   const tagged = slimWsPayload({ ...event, runId: entry.id, seq: entry.seq });
-  // Keep at most the latest `state` frame in the ring buffer: every `state` frame
-  // is a full snapshot (and replayEntry sends a fresh sendStateSnapshot anyway), so
-  // retaining hundreds of historical state snapshots balloons V8 heap on long runs.
-  if (tagged.type === 'state') {
-    for (let i = entry.events.length - 1; i >= 0; i--) {
-      if (entry.events[i]?.type === 'state') entry.events.splice(i, 1);
-    }
-  }
+  // A `state` frame is a full snapshot (replay sends a fresh one anyway): keep only the latest, or long runs balloon the heap.
+  if (tagged.type === 'state') for (let i = entry.events.length - 1; i >= 0; i--) if (entry.events[i]?.type === 'state') entry.events.splice(i, 1);
   entry.events.push(tagged);
   if (entry.events.length > MAX_BUFFER) entry.events.splice(0, entry.events.length - MAX_BUFFER);
   return tagged;

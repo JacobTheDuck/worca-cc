@@ -10,6 +10,7 @@ import { getDb, prepare } from '../src/core/db.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
+import { LIMITS } from '../src/shared/graph/constants.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 // Outer isolation that outlives the per-suite before/after — lifted VERBATIM
@@ -256,13 +257,13 @@ test('POST /api/workflows answers 409 when the MINTED id is already taken', asyn
 // body is now O(1) whatever the input size.
 test('POST /api/workflows answers ONE V1 issue for an over-limit graph', async () => {
   const nodes = [...GOOD.nodes];
-  for (let i = 0; i < 500; i++) nodes.push({ id: `n_x${i}`, kind: 'agent', key: 'planner', x: i, y: 0, config: {} });
+  for (let i = 0; i < LIMITS.maxNodes + 100; i++) nodes.push({ id: `n_x${i}`, kind: 'agent', key: 'planner', x: i, y: 0, config: {} });
   const r = await api('POST', '/api/workflows', { ...GOOD, name: 'Too Big', nodes });
   assert.equal(r.status, 422);
   assert.equal(r.body.error, 'invalid graph');
   assert.equal(r.body.errors.length, 1, `one issue, got ${r.body.errors.length}`);
   assert.equal(r.body.errors[0].code, 'V1');
-  assert.equal(r.body.errors[0].message, 'template has 503 nodes — the limit is 200');
+  assert.equal(r.body.errors[0].message, `template has ${LIMITS.maxNodes + 103} nodes — the limit is ${LIMITS.maxNodes}`);
   assert.deepEqual(r.body.warnings, []);
   assert.equal(prepare('SELECT COUNT(*) AS n FROM workflows WHERE id = ?').get('wf_too-big').n, 0);
 });
