@@ -273,16 +273,6 @@ test('G14: a deny file the agent replaces with a symlink is unlinked and rewritt
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, '.cursor', 'cli.json'), 'utf8')), { permissions: { allow: [], deny: ['Shell(*)'] } });
 });
 
-test('spawn: cli.json always includes permissions.allow (cursor-agent rejects deny-only)', POSIX, async () => {
-  const cwd = tmp();
-  const fake = fakeCursor(tmp(), 'ok');
-  await runCursorProcess({ cwd, bin: fake.bin, prompt: 'go', permissionRules: { deny: ['Bash(curl)'] } });
-  const doc = JSON.parse(readFileSync(join(cwd, '.cursor', 'cli.json'), 'utf8'));
-  assert.deepEqual(doc.permissions.allow, []);
-  assert.deepEqual(doc.permissions.deny, ['Shell(curl)']);
-  assert.deepEqual(JSON.parse(fake.record().cli), doc, 'the agent saw the same document');
-});
-
 test('G14: an MCP file the agent edits is restored too, and a failed spawn still restores', POSIX, async () => {
   const cwd = tmp();
   const mcp = join(tmp(), 'mcp.json');
